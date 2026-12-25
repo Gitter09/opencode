@@ -6,7 +6,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{FamilyRequest, NavSession, Status, ViewInput, nav_key_in};
 
-pub(super) fn family_requests(sessions: &[Rc<NavSession>], subagents: bool) -> FxHashMap<usize, FamilyRequest> {
+pub(crate) fn family_requests(sessions: &[Rc<NavSession>], subagents: bool) -> FxHashMap<usize, FamilyRequest> {
     if !sessions.iter().any(|s| matches!(s.status, Status::Approval | Status::Question)) {
         return FxHashMap::default();
     }

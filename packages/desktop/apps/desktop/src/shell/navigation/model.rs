@@ -1,6 +1,7 @@
 //! Canonical data types for New navigation's Sessions list
 //! (`packages/app/src/shell/navigation/model.ts`, `opencode#67793`).
 
+mod aliases;
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -213,6 +214,8 @@ pub struct UserSection {
 #[derive(Clone)]
 pub struct ViewInput {
     pub sessions: SharedSlice<Rc<NavSession>>,
+    pub sidecar_alias: Option<ServerKey>,
+    pub(super) aliases: Rc<rustc_hash::FxHashMap<SharedStr, aliases::Alias>>,
     pub drafts: SharedSlice<NavDraft>,
     pub pins: SharedSlice<String>,
     pub selected: Option<String>,
@@ -233,11 +236,23 @@ fn rc_eq<T: PartialEq>(a: &Rc<T>, b: &Rc<T>) -> bool {
 }
 
 impl ViewInput {
+    #[cfg(feature = "perf-monitor")]
+    pub(super) fn alias_bytes(&self, seen_bytes: &mut std::collections::HashSet<usize>) -> usize {
+        if !seen_bytes.insert(Rc::as_ptr(&self.aliases).addr()) {
+            return 0;
+        }
+        // Session accounting already includes the shared key allocations.
+        std::mem::size_of_val(&*self.aliases)
+            .saturating_add(self.aliases.capacity().saturating_mul(std::mem::size_of::<(SharedStr, aliases::Alias)>() + 1))
+    }
+
     /// Fast pointer-equality check so `cached_view` skips `project()` when a `Tracked` version
     /// moved for an unrelated field (e.g. `session.usage.updated` bumping `SessionInfo.cost`).
     pub fn same_as(&self, other: &Self) -> bool {
         self.now == other.now
             && self.selected == other.selected
+            && self.sidecar_alias == other.sidecar_alias
+            && rc_eq(&self.aliases, &other.aliases)
             && self.sessions.len() == other.sessions.len()
             && Rc::ptr_eq(&self.projects, &other.projects)
             && (self.pins.ptr_eq(&other.pins) || self.pins == other.pins)

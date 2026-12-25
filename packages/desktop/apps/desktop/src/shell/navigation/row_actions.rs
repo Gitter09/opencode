@@ -172,24 +172,47 @@ pub(super) fn quick_hide(s: &mut App, server: &opencode_kit::servers::ServerKey,
 
 /// Applies a `hide:<choice>` pick to `(server, id)`; `false` when `picked` isn't one.
 pub(crate) fn apply_hide(s: &mut App, server: &opencode_kit::servers::ServerKey, id: &str, activity: i64, picked: &str, tx: &mut Tx) -> bool {
+    apply_hides(s, std::iter::once((server, id, activity)), picked, tx)
+}
+
+/// Keep the original order and reply baselines for the entire batch.
+pub(crate) fn apply_hides<'a>(
+    s: &mut App,
+    targets: impl Iterator<Item = (&'a opencode_kit::servers::ServerKey, &'a str, i64)>,
+    picked: &str,
+    tx: &mut Tx,
+) -> bool {
+    use crate::session_menu::preferences as prefs;
     let Some(choice) = picked.strip_prefix("hide:") else { return false };
-    super::archive::select_next_if_current(s, &crate::tabs::session_uid(server, id), tx);
-    match choice {
-        "reply" => {
+    let until = match choice {
+        "reply" | "forever" => None,
+        _ => {
+            let Some((_, ms)) = HIDE_FOR.iter().find(|(c, _)| *c == choice) else { return false };
+            Some(s.now_minute_ms() + ms)
+        }
+    };
+    let recent = s.nav_surface() == crate::tabs::actions::NavSurface::Sessions;
+    let before = recent.then(|| s.nav_current()).flatten().map(|uid| (uid, super::cached_view(s).1));
+    let input = (choice == "reply" && crate::servers::runtime::sidecar_http_alias().is_some())
+        .then(|| super::cached_or_collect_input(s));
+    for (server, id, activity) in targets {
+        if let Some(until) = until {
+            prefs::hide_until(s, server, id, until);
+        } else if choice == "forever" {
+            prefs::update(s, prefs::Kind::Hidden, server, id, true);
+        } else {
             let live = live_activity(s, server, id, activity);
-            // Hiding until the next reply settles the current run as read. Only a new terminal
-            // idle mark (activity > hidden_at) or a request brings the session back, as unread.
+            let baseline = input.as_ref().map_or(live, |i| i.hide_baseline(server, id, live));
             crate::servers::runtime::with_server(s, server, |s| {
                 crate::session_menu::unread::read(s, id);
             });
-            crate::session_menu::preferences::hide_until_reply(s, server, id, live);
+            prefs::hide_until_reply(s, server, id, baseline);
         }
-        "forever" => crate::session_menu::preferences::update(s, crate::session_menu::preferences::Kind::Hidden, server, id, true),
-        other => {
-            if let Some((_, ms)) = HIDE_FOR.iter().find(|(c, _)| *c == other) {
-                let until = s.now_minute_ms() + ms;
-                crate::session_menu::preferences::hide_until(s, server, id, until);
-            }
+    }
+    if let Some((current, view)) = before {
+        let (input, after) = super::cached_view(s);
+        if let Some(uid) = super::archive::next_after_hide(&view, &current, &input, &after) {
+            s.nav_select_uid(&uid, tx);
         }
     }
     true

@@ -751,7 +751,6 @@ pub fn collect_input(s: &App) -> ViewInput {
 
     let now = s.now_minute_ms();
     let drafts = super::drafts::collect_drafts_with(s, now, |key| server_filter.includes(key));
-
     let mut pin_keys = Vec::new();
     for item in &pins::state(s).doc.items {
         match item {
@@ -776,7 +775,9 @@ pub fn collect_input(s: &App) -> ViewInput {
             Rc::make_mut(row).title = next.into_boxed_str();
         }
     }
-    ViewInput {
+    let mut input = ViewInput {
+        sidecar_alias: crate::servers::runtime::sidecar_http_alias().filter(|k| server_filter.includes(k) && server_filter.includes(&ServerKey::sidecar())),
+        aliases: Rc::default(),
         sessions: SharedSlice::from(sessions),
         drafts: SharedSlice::from(drafts),
         pins: SharedSlice::from(pin_keys),
@@ -786,12 +787,14 @@ pub fn collect_input(s: &App) -> ViewInput {
         projects,
         collapsed: nav_state.collapsed.share(),
         subagents,
-        user_sections: crate::tabs::sections::state(s)
-            .doc
-            .sections
+        user_sections: crate::tabs::sections::state(s).doc.sections
             .iter()
             .map(|x| UserSection { id: x.id.clone(), name: x.name.clone(), members: x.members.clone() })
             .collect(),
         group_order: crate::tabs::sections::state(s).group_order.iter().cloned().collect(),
-    }
+    };
+    let cache = nav_state.view_cache.borrow();
+    let manual = |row: &NavSession| crate::session_menu::unread::manual(s, &row.server, &row.id);
+    input.select_aliases(cache.as_ref().map(|c| &*c.input), show_subagents, manual);
+    input
 }

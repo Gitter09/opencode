@@ -9,7 +9,7 @@ use crate::App;
 use crate::session_menu::preferences::{self, Kind};
 use crate::tabs::pins;
 
-use super::model::{HideAction, PinTarget};
+use super::model::PinTarget;
 use super::{BULK_DELETE_OVERLAY_ID, SIDEBAR_SELECTION, clear, summary};
 
 pub(crate) fn unarchive_selected(s: &mut App, tx: &mut Tx) {
@@ -119,16 +119,11 @@ pub(crate) fn hide_selected(s: &mut App, picked: &str, tx: &mut Tx) {
         return;
     }
     clear(s, tx);
-    for target in info.hideable {
-        let activity = info
-            .hide_items
-            .iter()
-            .find_map(|HideAction::UntilReply { server, session_id, activity, .. }| {
-                (*server == target.server && *session_id == target.session_id).then_some(*activity)
-            })
-            .unwrap_or(0);
-        crate::shell::navigation::apply_hide(s, &target.server, &target.session_id, activity, picked, tx);
-    }
+    let targets = info.hideable.iter().map(|target| {
+        let activity = target.items.iter().find_map(|item| item.hide).unwrap_or(0);
+        (&target.server, target.session_id.as_str(), activity)
+    });
+    crate::shell::navigation::row_actions::apply_hides(s, targets, picked, tx);
 }
 
 pub(crate) fn close_selected_tabs(s: &mut App, tx: &mut Tx) {

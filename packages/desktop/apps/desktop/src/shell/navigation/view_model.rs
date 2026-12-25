@@ -16,7 +16,8 @@ pub use super::model::*;
 pub use super::source::collect_input;
 
 use dates::date_sectioner;
-use family::{family_requests, resolve_ancestors};
+pub(super) use family::family_requests;
+use family::resolve_ancestors;
 use sections::finish;
 
 /// Group by Project's group of sessions in no project.
@@ -136,7 +137,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     let n = input.sessions.len();
     let requests = family_requests(&input.sessions, settings.subagents);
     let needs_you = |idx: usize| requests.contains_key(&idx);
-    let is_hidden = |s: &NavSession| s.hidden || super::hide::is_hidden_until_reply(s, s.hidden_at);
+    let is_hidden = |s: &NavSession| s.hidden || input.hidden_until_reply(s);
     let status_of = |idx: usize, s: &NavSession| requests.get(&idx).map_or(s.status, |r| r.kind);
     let listed = |s: &NavSession| settings.subagents || s.parent_id.is_none();
 
@@ -148,7 +149,11 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     };
 
     let ancestors = if settings.subagents {
-        resolve_ancestors(&input.sessions, &by_key, &is_hidden)
+        // A hidden parent suppresses its visible alias too. Descendants still
+        // resolve through their original server, including independently pinned ones.
+        resolve_ancestors(&input.sessions, &by_key, &|s| {
+            is_hidden(s) || input.replacement(&s.server, &s.id).is_some_and(is_hidden)
+        })
     } else {
         Vec::new()
     };
@@ -183,10 +188,17 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     let mut zones: Vec<Option<Zone>> = Vec::with_capacity(n);
     let mut base_count = 0usize;
     for (idx, s) in input.sessions.iter().enumerate() {
+        if input.replacement(&s.server, &s.id).is_some() {
+            zones.push(None);
+            continue;
+        }
         let is_listed = listed(s);
         let is_active = active(idx, s);
         let is_sel = selected_key == Some(s.key.as_ref());
-        let orphan_subagent = settings.subagents && s.parent_id.is_some() && ancestors[idx].missing;
+        // A hide belongs to its original server. Keep it restorable even if only
+        // the suppressed copy has a loaded parent.
+        let orphan_subagent = settings.subagents && s.parent_id.is_some() && ancestors[idx].missing
+            && !(is_hidden(s) && input.paired(&s.server, &s.id));
         // Hidden for any while (an hour to forever, or until reply): listed only in Hidden, at the
         // bottom. Server-archived sessions aren't read into the list, so they stay out.
         let in_hidden = !is_active && !orphan_subagent && eff_hidden(idx, s) && !eff_archived(idx, s);
@@ -222,6 +234,14 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             }
             let Some(pid) = s.parent_id.as_deref() else { continue };
             let Some(&pidx) = by_key.get(nav_key_in(&mut pkey, &s.server, pid)) else { continue };
+            // A passive or hidden child follows its displayed parent, but keeps
+            // its original server, UID and action targets when expanded.
+            let pidx = if zones[pidx].is_none() {
+                let Some(parent) = input.replacement(&s.server, pid) else { continue };
+                by_key[&*parent.key]
+            } else {
+                pidx
+            };
             let Some(pz) = zones[pidx] else { continue };
             if (pz == Zone::Hidden) == (oz == Zone::Hidden) {
                 parent_idx[idx] = Some(pidx);
@@ -263,7 +283,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             let locally_hidden = settings.subagents
                 && !eff_archived(idx, s)
                 && is_hidden(s)
-                && !ancestors[idx].missing
+                && (!ancestors[idx].missing || input.paired(&s.server, &s.id))
                 && !ancestors[idx].hidden;
             if !must_show[idx] && !direct_forced && !locally_hidden {
                 continue;
@@ -475,7 +495,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             subagents: entry.subagents,
             pinned: pin_set.contains(&*s.key),
             archived: zones[idx] == Some(Zone::Hidden),
-            hidden_until_reply: !eff_archived(idx, s) && super::hide::is_hidden_until_reply(s, s.hidden_at),
+            hidden_until_reply: !eff_archived(idx, s) && input.hidden_until_reply(s),
             more: entry.more,
             epoch: 0,
         })

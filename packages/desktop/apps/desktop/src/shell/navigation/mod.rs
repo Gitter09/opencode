@@ -356,7 +356,8 @@ impl NavState {
                     .saturating_add(input.selected.as_ref().map_or(0, String::capacity))
                     .saturating_add(source::nav_projects_rc_bytes(Some(&input.projects), seen_bytes))
                     .saturating_add(collapsed_rc_bytes(&input.collapsed, seen_bytes))
-                    .saturating_add(subagents_rc_bytes(&input.subagents, seen_bytes));
+                    .saturating_add(subagents_rc_bytes(&input.subagents, seen_bytes))
+                    .saturating_add(input.alias_bytes(seen_bytes));
                 if seen_bytes.insert(Rc::as_ptr(input.sessions.as_rc()).cast::<()>().addr()) {
                     total = total.saturating_add(input.sessions.len().saturating_mul(size_of::<Rc<model::NavSession>>()));
                     for s in &input.sessions {
@@ -549,14 +550,13 @@ fn can_fast_path_selection(
     next_route: &CachedRoute,
     prev_input: &view_model::ViewInput,
 ) -> bool {
-    // Empty drafts are only included in `draft_ids` while selected (`view/inbox/drafts.rs:89-95`),
-    // so any route involving a draft must recollect `ViewInput.drafts`.
-    if *prev_route == CachedRoute::Draft || *next_route == CachedRoute::Draft {
-        return false;
-    }
-    if prev_route == next_route {
-        return true;
-    }
+    if [prev_route, next_route].into_iter().any(|route| match route {
+        CachedRoute::Draft => true,
+        CachedRoute::Session(server, id) => !prev_input.aliases.is_empty()
+            && (prev_input.paired(server, id) || prev_input.paired(server, s.root_of(id))),
+        CachedRoute::Other => false,
+    }) { return false; }
+    if prev_route == next_route { return true; }
     let requests = rune::Tracked::untracked(&s.requests);
     let touches_request = |id: &str| {
         let root = s.root_of(id);

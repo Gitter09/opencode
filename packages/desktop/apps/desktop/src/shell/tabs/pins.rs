@@ -59,7 +59,12 @@ pub fn is_current(s: &App, r: &PinRef) -> bool {
         return false;
     }
     match &*s.route {
-        crate::Route::Session { id, server } => *server == r.server && s.root_of(id) == r.session_id,
+        crate::Route::Session { id, server } => s.root_of(id) == r.session_id && (*server == r.server
+            || (s.nav_surface() == crate::tabs::actions::NavSurface::Sessions
+                && server.is_sidecar() != r.server.is_sidecar()
+                && crate::servers::runtime::sidecar_http_alias().is_some()
+                && crate::shell::navigation::cached_view(s).0.replacement(server, &r.session_id)
+                    .is_some_and(|row| row.server == r.server))),
         _ => false,
     }
 }
@@ -179,9 +184,19 @@ pub fn visible_in_group<'a>(s: &App, group: &'a PinGroup) -> Vec<&'a PinRef> {
 /// Whether `r` belongs to a visible server, is not hidden by a session owner, and is not
 /// currently in Recent's Hidden section.
 pub(crate) fn ref_visible(s: &App, r: &PinRef) -> bool {
-    !crate::servers::registry::is_hidden(s, &r.server)
-        && !crate::plugin_host::services::session::owners::is_hidden(s, &r.session_id)
-        && !crate::shell::navigation::hide::is_hidden_pin(s, &r.server, &r.session_id)
+    if crate::servers::registry::is_hidden(s, &r.server)
+        || crate::plugin_host::services::session::owners::is_hidden(s, &r.session_id)
+        || crate::shell::navigation::hide::is_hidden_pin(s, &r.server, &r.session_id)
+    {
+        return false;
+    }
+    if s.nav_surface() == crate::tabs::actions::NavSurface::Sessions
+        && crate::servers::runtime::sidecar_http_alias().is_some()
+    {
+        let (input, _) = crate::shell::navigation::cached_view(s);
+        return input.replacement(&r.server, &r.session_id).is_none();
+    }
+    true
 }
 
 /// Pinned items belonging to visible (non-hidden) servers (`visibleItems`,

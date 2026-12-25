@@ -209,6 +209,18 @@ pub fn is_local_sidecar(key: &ServerKey) -> bool {
 
 /// The listed servers, the app's own first.
 pub fn listed() -> Vec<Listed> { RUNTIME.with_borrow(|r| r.listed.clone()) }
+
+/// A saved HTTP connection to the built-in server, not just another server with similar sessions.
+pub(crate) fn sidecar_http_alias() -> Option<ServerKey> {
+    #[cfg(target_arch = "wasm32")]
+    { None }
+    #[cfg(not(target_arch = "wasm32"))]
+    with_runtime_listed(|listed, own| {
+        let own = own?;
+        listed.iter().find(|l| !l.signed_out && matches!(l.conn, ServerConn::Http { .. }) && same_endpoint(&l.server, own))
+            .map(|l| l.key.clone())
+    })
+}
 /// Changes whenever the listed servers do.
 pub fn version() -> u64 { RUNTIME.with_borrow(|r| r.version) }
 /// Changes whenever the sidecar's endpoint or credentials do, even before `sync` runs.

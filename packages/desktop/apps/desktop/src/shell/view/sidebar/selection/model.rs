@@ -24,13 +24,6 @@ pub(crate) struct SelectablePin {
     pub target: PinTarget,
 }
 
-/// How a selectable row hides its session.
-#[derive(Clone, Debug)]
-pub(crate) enum HideAction {
-    /// Hide until the session has newer activity.
-    UntilReply { server: ServerKey, session_id: String, activity: i64 },
-}
-
 /// One selectable sidebar row in rendered top-to-bottom order.
 #[derive(Clone, Debug)]
 pub(crate) struct SelectableItem {
@@ -45,7 +38,8 @@ pub(crate) struct SelectableItem {
     pub archivable: bool,
     pub can_mute: bool,
     pub pin: Option<SelectablePin>,
-    pub hide: Option<HideAction>,
+    /// Activity baseline for hiding until newer activity arrives.
+    pub hide: Option<i64>,
     /// New Navigation row UID (for advancing selection when archiving/hiding the active row).
     pub nav_uid: Option<String>,
     /// Inbox row key (for `App::on_inbox_row`).
@@ -77,7 +71,6 @@ pub(crate) struct SelectionSummary {
     pub all_pinned: bool,
     pub mute_targets: Vec<SelectedSessionTarget>,
     pub all_muted: bool,
-    pub hide_items: Vec<HideAction>,
     pub tabs: Vec<String>,
 }
 
@@ -164,11 +157,6 @@ pub(crate) fn collect_items(s: &App) -> Vec<SelectableItem> {
                 for r in &view.sections[si].rows {
                     let Row::Session(sr) = r else { continue };
                     let away = sr.session.archived || sr.archived;
-                    let hide = (!away).then(|| HideAction::UntilReply {
-                        server: sr.session.server.clone(),
-                        session_id: sr.session.id.to_string(),
-                        activity: sr.session.activity,
-                    });
                     push(SelectableItem {
                         server: Some(sr.session.server.clone()),
                         session_id: Some(sr.session.id.to_string()),
@@ -179,7 +167,7 @@ pub(crate) fn collect_items(s: &App) -> Vec<SelectableItem> {
                             pinned: sr.pinned,
                             target: PinTarget::Nav(PinRef::new(sr.session.server.clone(), sr.session.id.clone())),
                         }),
-                        hide,
+                        hide: (!away).then_some(sr.session.activity),
                         nav_uid: Some(sr.uid().to_owned()),
                         ..SelectableItem::base(format!("nav:{}", sr.session.key), selected == Some(sr.session.key.as_ref()))
                     });
@@ -202,7 +190,6 @@ pub(crate) fn summarize(s: &App, selected_keys: &[String], items: &[SelectableIt
     let mut session_idx: FxHashMap<(ServerKey, String), usize> = FxHashMap::default();
     let mut tabs: Vec<String> = Vec::new();
     let mut seen_tabs: FxHashSet<String> = FxHashSet::default();
-    let mut hide_items: Vec<HideAction> = Vec::new();
     let mut standalone_tab_count: usize = 0;
 
     for key in selected_keys {
@@ -213,9 +200,6 @@ pub(crate) fn summarize(s: &App, selected_keys: &[String], items: &[SelectableIt
             && seen_tabs.insert(uid.clone())
         {
             tabs.push(uid.clone());
-        }
-        if let Some(hide) = &item.hide {
-            hide_items.push(hide.clone());
         }
         let (Some(server), Some(session_id)) = (&item.server, &item.session_id) else {
             if item.tab_uid.is_some() {
@@ -315,7 +299,6 @@ pub(crate) fn summarize(s: &App, selected_keys: &[String], items: &[SelectableIt
         all_pinned,
         mute_targets,
         all_muted,
-        hide_items,
         tabs,
     }
 }

@@ -160,7 +160,7 @@ fn render_draft_row_inner(p: &Pal, uid: &str, id: &str, title: String, selected:
                 .on_press(move |s: &mut App, tx: &mut Tx| s.select_tab(&uid, tx))
                 .closable_tab(move |s: &mut App, tx: &mut Tx| {
                     let before = (*s.route).clone();
-                    super::archive::select_next_if_current(s, &close_uid, tx);
+                    super::archive::select_after_draft_close(s, &close_uid, tx);
                     s.close_tab(&close_uid, tx);
                     if *s.route != before {
                         tx.instant();

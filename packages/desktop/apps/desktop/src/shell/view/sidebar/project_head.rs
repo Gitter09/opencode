@@ -139,9 +139,8 @@ pub(crate) fn open_menu(s: &mut App, g: Group, at: PopupAnchor, tx: &mut Tx) {
 /// Hides each of `keys` for `picked`'s while (`hide:<choice>`); each comes back as Hide says.
 pub(crate) fn hide_all(s: &mut App, keys: &[(ServerKey, SharedStr)], picked: &str, tx: &mut Tx) {
     let now = s.now_minute_ms();
-    for (server, id) in keys {
-        crate::shell::navigation::apply_hide(s, server, id, now, picked, tx);
-    }
+    let targets = keys.iter().map(|(server, id)| (server, id.as_ref(), now));
+    crate::shell::navigation::row_actions::apply_hides(s, targets, picked, tx);
 }
 
 /// Marks each of `keys` read, here and on its server.

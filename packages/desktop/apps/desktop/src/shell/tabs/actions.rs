@@ -791,6 +791,6 @@ impl App {
             NavSurface::Sessions if self.settings.new_navigation.subagents && !self.session(id).is_some_and(|i| crate::view::is_automation(&i.title)) => id.as_str(),
             _ => self.root_of(id),
         };
-        Some(tabs::session_uid(server, target))
+        Some(crate::shell::navigation::archive::visible_uid(self, server, target))
     }
 }
